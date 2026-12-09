@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Buryit",
-  "version": "1.1.0",
-  "description": "Kill impulse buying before it kills your wallet. Four questions. One honest verdict.",
+  "version": "2.0.0",
+  "description": "Buy less on impulse. Pay less when you do. A second opinion before every online purchase: buy, wait, or skip.",
 
   "action": {
     "default_popup": "popup.html",
@@ -22,6 +22,22 @@
   },
 
   "permissions": ["storage", "activeTab", "scripting"],
+
+  "host_permissions": [
+    "https://www.amazon.ae/*",
+    "https://www.noon.com/*",
+    "https://api.groq.com/*",
+    "https://api.openai.com/*",
+    "https://api.anthropic.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://openrouter.ai/*"
+  ],
+
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
 
   "background": {
     "service_worker": "background.js"

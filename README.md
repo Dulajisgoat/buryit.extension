@@ -1,11 +1,12 @@
-# Icons required
+# Buryit extension
 
-This folder must contain four PNG files before Chrome will load the extension:
+Load unpacked in `chrome://extensions` (Developer mode), choose this folder.
 
-- `icon16.png`
-- `icon32.png`
-- `icon48.png`
-- `icon128.png`
+1. Settings: pick an AI provider, paste your key, choose stores, save.
+2. Check: enter an item and price (or detect them from the page), then Analyze.
+3. Purchases: log what you've bought so Buryit can spot repeats.
 
-These are binary image files and cannot be generated as text, so add them manually (any square PNG at the matching pixel size works for local testing).
-(DONE)
+Font: add BricolageGrotesque.ttf to `fonts/` (see fonts/README.txt).
+
+Files: `popup.*` UI, `background.js` (store price tabs + AI call), `shared.js` (providers, store scrapers), `detect.js` (page name/price reader), `content-bridge.js` (talks to the website).
+Store selectors live in `shared.js` (`scrapeAmazon`, `scrapeNoon`). Edit them there if a store changes its layout.
