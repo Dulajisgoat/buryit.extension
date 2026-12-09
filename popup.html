@@ -14,17 +14,63 @@
   <span class="tagline">Buy less on impulse.</span>
 </header>
 
-<nav class="tabs" role="tablist" aria-label="Buryit sections">
-  <button type="button" class="tab is-active" role="tab" data-tab="check" aria-selected="true">Check</button>
-  <button type="button" class="tab" role="tab" data-tab="purchases" aria-selected="false">Purchases</button>
-  <button type="button" class="tab" role="tab" data-tab="settings" aria-selected="false">Settings</button>
-  <button type="button" class="tab" role="tab" data-tab="help" aria-selected="false">Help</button>
+<!-- FIRST RUN: ask for the AI provider and key before anything else -->
+<section class="setup" id="setup" hidden>
+  <h2>Connect your AI</h2>
+  <p class="sub">Buryit uses your own API key to write its verdicts. Choose a provider and paste your key. It is saved on this device only.</p>
+  <form id="setupForm" novalidate>
+    <div class="field">
+      <label for="setupProvBtn">AI provider</label>
+      <div id="setupProv"></div>
+    </div>
+    <div class="field" id="setupUrlField" hidden>
+      <label for="setupUrl">Base URL</label>
+      <input type="url" id="setupUrl" placeholder="https://api.example.com/v1" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="setupKey">API key <a class="get-key" id="setupKeyLink" href="#" target="_blank" rel="noopener">Get a key</a></label>
+      <div class="key-wrap">
+        <input type="password" id="setupKey" placeholder="Paste your key" autocomplete="off" spellcheck="false">
+        <button type="button" class="link-btn" id="setupShowKey">Show</button>
+      </div>
+    </div>
+    <div class="field" id="setupModelField" hidden>
+      <label for="setupModel">Model name</label>
+      <input type="text" id="setupModel" placeholder="Type the model name" autocomplete="off" spellcheck="false">
+    </div>
+    <p class="hint" id="setupHint" role="status" aria-live="polite"></p>
+    <p class="err" id="setupErr" aria-live="polite"></p>
+    <button type="submit" class="btn btn-primary btn-block" id="setupSave">Save and continue</button>
+  </form>
+  <p class="note">Your key never goes to Buryit. It is only sent to the provider you pick, when you run a check.</p>
+</section>
+
+<nav class="tabs" id="tabsNav" role="tablist" aria-label="Buryit sections">
+  <button type="button" class="tab is-active" role="tab" data-tab="check" aria-selected="true"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M5.3 8.3l1.8 1.8 3.6-3.8"/></svg><span>Check</span></button>
+  <button type="button" class="tab" role="tab" data-tab="purchases" aria-selected="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 5.3h9.6l-.7 7.6H3.9z"/><path d="M5.8 5.3V4.2a2.2 2.2 0 0 1 4.4 0v1.1"/></svg><span>Purchases</span></button>
+  <button type="button" class="tab" role="tab" data-tab="settings" aria-selected="false"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.1"/><path d="M8 1.9v1.7M8 12.4v1.7M2.6 8h1.7M11.7 8h1.7M4.1 4.1l1.2 1.2M10.7 10.7l1.2 1.2M4.1 11.9l1.2-1.2M10.7 5.3l1.2-1.2"/></svg><span>Settings</span></button>
+  <button type="button" class="tab" role="tab" data-tab="help" aria-selected="false"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M6.4 6.4a1.7 1.7 0 1 1 2.4 1.5c-.5.3-.8.7-.8 1.2v.3"/><circle cx="8" cy="11.5" r=".5" fill="currentColor"/></svg><span>Help</span></button>
 </nav>
 
-<main>
+<main id="mainView">
 
   <!-- CHECK -->
   <section class="panel" id="tab-check" role="tabpanel">
+    <div class="done-pop" id="donePop" hidden role="status" aria-live="polite">
+      <svg class="done-svg" viewBox="0 0 64 64" aria-hidden="true">
+        <circle class="done-ring" cx="32" cy="32" r="28" pathLength="100"/>
+        <path class="done-tick" d="M19 33l9 9 17-19" pathLength="100"/>
+      </svg>
+      <p>Done</p>
+    </div>
+    <!-- A page was confirmed and several people use Buryit: who is it for? -->
+    <section class="pick" id="pickUser" hidden>
+      <p class="pick-what" id="pickWhat"></p>
+      <h2>Who is this for?</h2>
+      <div class="chips" id="pickChips"></div>
+      <button type="button" class="link-btn" id="pickCancel">Not now</button>
+    </section>
+
     <form id="checkForm" novalidate>
       <div class="field">
         <label for="itemInput">What are you eyeing?</label>
@@ -35,6 +81,10 @@
         <label for="priceInput" id="priceLabel">Price (AED)</label>
         <input type="number" id="priceInput" min="0" step="0.01" inputmode="decimal" placeholder="349">
         <p class="err" id="priceErr" aria-live="polite"></p>
+      </div>
+      <div class="field" id="checkUserField" hidden>
+        <span class="lbl" id="checkUserLbl">For</span>
+        <div class="chips" id="checkChips" role="group" aria-labelledby="checkUserLbl"></div>
       </div>
 
       <button type="button" class="link-btn" id="detectBtn">
@@ -63,23 +113,30 @@
     <div class="verdict" id="verdict" data-v="buy" hidden>
       <div class="v-top"><b>Buryit</b><small id="vPrice"></small></div>
       <h3 id="vItem"></h3>
-      <span class="badge" id="vBadge"></span>
+      <div class="v-meta">
+        <span class="badge" id="vBadge"></span>
+        <span class="user-chip static" id="vUser" hidden></span>
+      </div>
       <p class="v-reason" id="vReason"></p>
       <ul class="deals" id="vDeals" hidden></ul>
       <p class="v-notes" id="vNotes"></p>
       <div class="row">
         <button type="button" class="btn btn-primary btn-sm" id="boughtBtn">I bought it</button>
-        <button type="button" class="btn btn-sm" id="againBtn">New check</button>
+        <button type="button" class="btn btn-sm" id="noBtn">Didn’t buy it</button>
       </div>
     </div>
 
-    <p class="note" id="checkNote">The item, its price, your recent purchases and any store prices are sent to your AI provider to write the verdict. Store prices are read in your own browser.</p>
+    <p class="note" id="checkNote">The item, its price, that person's recent purchases and any store prices are sent to your AI provider to write the verdict. Store prices are read in your own browser.</p>
   </section>
 
   <!-- PURCHASES -->
   <section class="panel" id="tab-purchases" role="tabpanel" hidden>
     <h2>Purchase log</h2>
     <p class="sub">Stays on this device. Buryit uses it to spot things you already own.</p>
+    <div class="field" id="pUserField" hidden>
+      <span class="lbl">Who bought it</span>
+      <div class="chips" id="pChips" role="group" aria-label="Who bought it"></div>
+    </div>
     <form id="purchaseForm" class="inline-form" novalidate>
       <input type="text" id="pName" maxlength="80" placeholder="Running shoes" autocomplete="off" aria-label="Item bought">
       <input type="number" id="pPrice" min="0" step="0.01" inputmode="decimal" placeholder="Price" aria-label="Price paid (optional)">
@@ -99,10 +156,10 @@
   <!-- SETTINGS -->
   <section class="panel" id="tab-settings" role="tabpanel" hidden>
     <h2>Your AI</h2>
-    <p class="sub">Buryit uses your own key. Pick a provider and paste it once.</p>
+    <p class="sub">Buryit uses your own key. Pick a provider, paste your key, then choose a model from the list.</p>
     <div class="field">
-      <label for="provSel">Provider</label>
-      <select id="provSel"></select>
+      <label for="provSelBtn">Provider</label>
+      <div id="provSel"></div>
     </div>
     <div class="field" id="urlField" hidden>
       <label for="urlInput">Base URL</label>
@@ -116,24 +173,48 @@
       </div>
     </div>
     <div class="field">
-      <label for="modelInput">Model <span class="opt">(optional)</span></label>
-      <input type="text" id="modelInput" autocomplete="off" spellcheck="false">
+      <label for="modelSelBtn">Model</label>
+      <div id="modelSel"></div>
+      <div id="modelTextWrap" hidden>
+        <input type="text" id="modelInput" placeholder="Type the model name" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="model-row">
+        <p class="hint" id="modelStatus" role="status" aria-live="polite"></p>
+        <button type="button" class="link-btn" id="refreshModels">Refresh</button>
+      </div>
     </div>
 
-    <h2>Stores &amp; currency</h2>
-    <div class="checks">
-      <label class="check"><input type="checkbox" id="storeAmazon"> Amazon.ae</label>
-      <label class="check"><input type="checkbox" id="storeNoon"> Noon</label>
+    <h2>People</h2>
+    <p class="sub">Each person gets their own purchase log and checks. If there's more than one, Buryit asks who a check is for.</p>
+    <ul class="list" id="userList"></ul>
+    <form id="userForm" class="inline-form" novalidate>
+      <input type="text" id="userName" maxlength="24" placeholder="Add a name" autocomplete="off" aria-label="New person's name">
+      <button type="submit" class="btn btn-primary btn-sm">Add</button>
+    </form>
+    <p class="err" id="userErr" aria-live="polite"></p>
+
+    <h2>Shopping pages</h2>
+    <label class="check"><input type="checkbox" id="offerToggle"> Show a prompt on product pages</label>
+    <p class="hint" style="display:block">Buryit spots product pages on your device and offers to check them. Nothing leaves your device until you tap Yes. Turn this off to remove the prompt.</p>
+    <div id="mutedBox" hidden>
+      <h4 style="margin-top:12px">Muted sites</h4>
+      <ul class="list" id="mutedList"></ul>
     </div>
-    <p class="hint">Buryit opens each store in a background tab, reads the prices, and closes the tab.</p>
-    <div class="field">
-      <label for="curSel">Your currency</label>
-      <select id="curSel"></select>
-      <p class="hint">Store comparison works with AED prices.</p>
+
+    <h2>Prices &amp; currency</h2>
+    <p class="hint">Buryit searches Google Shopping and Amazon.ae, and only uses listings from trusted stores such as Amazon.ae, Noon and Sharaf DG.</p>
+        <div class="field">
+      <label for="curSelBtn">Your currency</label>
+      <div id="curSel"></div>
+      <p class="hint">Price search works with AED prices.</p>
     </div>
 
     <button type="button" class="btn btn-primary btn-block" id="saveBtn">Save settings</button>
-    <button type="button" class="btn btn-danger btn-block" id="wipeBtn">Delete all my Buryit data</button>
+
+    <div class="danger-zone">
+      <button type="button" class="btn btn-danger btn-block" id="wipeBtn">Remove all Buryit data</button>
+      <p class="hint">Removes your key, people, purchases, checks and settings from this device, and takes back Buryit's access to shopping sites.</p>
+    </div>
   </section>
 
   <!-- HELP -->
@@ -147,18 +228,20 @@
 
     <h2>Here's exactly where your data goes</h2>
     <div class="data-card"><h4>Stays on your device</h4><p>Your purchase history, your API key, and the prices Buryit finds. Prices are read in your own browser, in a background tab that closes itself.</p></div>
-    <div class="data-card"><h4>Goes to your AI provider</h4><p>To write a verdict, Buryit sends the item, its price, your recent purchases and store prices to the provider you chose. Their privacy policy applies.</p></div>
+    <div class="data-card"><h4>Goes to your AI provider</h4><p>To write a verdict, Buryit sends the item, its price, that person's recent purchases and store prices to the provider you chose. Their privacy policy applies.</p></div>
     <div class="data-card"><h4>Never sent to Buryit</h4><p>There's no Buryit account and nothing is uploaded to us.</p></div>
     <p class="note">You pick the provider, so you decide who sees this. Read their privacy policy to make sure you're comfortable.</p>
 
     <h2>Still wondering?</h2>
     <div class="faq">
       <details><summary>Is Buryit really free?</summary><p>Yes. You pay your AI provider directly for what you use, and some providers offer free usage.</p></details>
-      <details><summary>Do I need to be technical to set it up?</summary><p>No. You paste one key from your AI provider. After that, you type an item and a price.</p></details>
+      <details><summary>Do I need to be technical to set it up?</summary><p>No. You paste one key from your AI provider and pick a model from the list. After that, you type an item and a price.</p></details>
       <details><summary>Will it slow down my shopping?</summary><p>It takes seconds, and it's optional. Open it only when you're tempted.</p></details>
       <details><summary>What if the verdict is wrong?</summary><p>You're always in charge. Buryit is a second opinion, not a lock on your wallet.</p></details>
-      <details><summary>Which AI providers can I use?</summary><p>Groq, OpenAI, Anthropic, Google Gemini, OpenRouter, or any provider with an OpenAI-compatible API. You can switch any time.</p></details>
-      <details><summary>Where does the price data come from?</summary><p>Buryit searches stores like Amazon.ae and Noon from inside your own browser, then closes the tab.</p></details>
+      <details><summary>Can more than one person use it?</summary><p>Yes. Add people in Settings. Each one has their own purchase log, and when there's more than one, Buryit asks who a check is for.</p></details>
+      <details><summary>Which AI providers can I use?</summary><p>Groq, OpenAI, Anthropic, Google Gemini, OpenRouter, or any provider with an OpenAI-compatible API. Buryit loads the model list from the provider, and you can switch any time.</p></details>
+      <details><summary>Where does the price data come from?</summary><p>Buryit searches Google Shopping and Amazon.ae from inside your own browser, then closes the tabs. It only recommends trusted stores.</p></details>
+      <details><summary>Why did Buryit ask me about a page?</summary><p>Buryit spotted a product page on your device. It only reads the name and price if you tap Yes. You can mute a site, or turn prompts off in Settings.</p></details>
       <details><summary>Which browsers work?</summary><p>Chrome, Edge, and Brave.</p></details>
       <details><summary>Is this financial advice?</summary><p>No.</p></details>
     </div>

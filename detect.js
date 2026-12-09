@@ -127,10 +127,18 @@ function scrapePriceFromPage() {
   }
 
   function findName() {
+    // A product name is short and reads like a name. Sentences ("Product summary presents key ...")
+    // and long descriptions are rejected, so the next source (heading, page title) is used instead.
     function normalizeName(value) {
       if (typeof value !== 'string') return null;
       var name = value.replace(/\s+/g, ' ').trim();
-      return name ? name.slice(0, 60).trim() || null : null;
+      if (name.length < 3 || name.length > 160) return null;
+      if (/^(product summary|product description|description|overview|details|about)\b/i.test(name)) return null;
+      if (/\b(presents|features|provides|offers|designed to|key product information)\b/i.test(name)) return null;
+      if (/[.!?]\s+[A-Z]/.test(name)) return null;          // two sentences
+      if (name.split(' ').length > 12) return null;          // too wordy to be a product name
+      if (name.length <= 80) return name;
+      return name.slice(0, 80).replace(/\s+\S*$/, '').trim() || null;   // cut at a word boundary
     }
 
     var ldScripts = document.querySelectorAll('script[type="application/ld+json"]');
@@ -178,11 +186,45 @@ function scrapePriceFromPage() {
     return normalizeName(title);
   }
 
+  // A short summary of the page itself (brand, model, description, heading), so the AI can check
+  // that the store listings are the same product. Nothing is read beyond these few fields.
+  function findDetails() {
+    var parts = [], brand = '', desc = '', sku = '';
+    var ld = document.querySelectorAll('script[type="application/ld+json"]');
+    for (var i = 0; i < ld.length && i < 20; i++) {
+      try {
+        var stack = [JSON.parse(ld[i].textContent || '')], nodes = 0;
+        while (stack.length && nodes < 3000) {
+          var node = stack.pop(); nodes++;
+          if (!node || typeof node !== 'object') continue;
+          if (Array.isArray(node)) { stack.push.apply(stack, node); continue; }
+          var t = node['@type'];
+          if (t === 'Product' || (Array.isArray(t) && t.indexOf('Product') > -1)) {
+            if (!brand && node.brand) brand = typeof node.brand === 'string' ? node.brand : (node.brand.name || '');
+            if (!desc && node.description) desc = String(node.description);
+            if (!sku && (node.sku || node.mpn)) sku = String(node.sku || node.mpn);
+          }
+          for (var k in node) if (k !== '@context' && node[k] && typeof node[k] === 'object') stack.push(node[k]);
+        }
+      } catch (e) { /* ignore malformed JSON-LD */ }
+    }
+    var md = document.querySelector('meta[name="description"], meta[property="og:description"]');
+    if (!desc && md) desc = md.getAttribute('content') || '';
+    if (brand) parts.push('Brand: ' + String(brand).replace(/\s+/g, ' ').trim());
+    if (sku) parts.push('Model/SKU: ' + sku.replace(/\s+/g, ' ').trim());
+    if (desc) parts.push('Description: ' + desc.replace(/\s+/g, ' ').trim().slice(0, 300));
+    var h1 = document.querySelector('h1');
+    if (h1 && h1.textContent) parts.push('Heading: ' + h1.textContent.replace(/\s+/g, ' ').trim().slice(0, 120));
+    parts.push('Site: ' + location.hostname.replace(/^www\./, ''));
+    return parts.join(' | ').slice(0, 600);
+  }
+
   var price = findPrice();
   return {
     price: price ? price.price : null,
     currency: price ? price.currency : null,
     source: price ? price.source : null,
-    name: findName()
+    name: findName(),
+    details: findDetails()
   };
 }

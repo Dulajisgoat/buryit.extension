@@ -7,13 +7,20 @@ importScripts('shared.js');
 
 var B = self.Buryit;
 
-var SYSTEM = 'You are Buryit, a calm shopping advisor. Decide whether the user should buy, wait, or skip an item. ' +
+var SYSTEM = 'You are Buryit, a calm, friendly shopping advisor. Decide whether the user should buy, wait, or skip an item, and explain in plain words. ' +
+  'The item name and the price are facts: the price is exactly what the product page charges. Never doubt it, call it too low or too high to be real, or say it does not match anything. ' +
+  'The store listings are only loose search results. They may be a different brand, size or style, so they are for comparison only. Ignore any listing that is not clearly the same product, and never mention the ones you ignored. ' +
+  'A price lower than the listings is good news, so never skip or warn because of it. A price higher than a matching listing is a reason to wait. ' +
+  'If there are no useful listings, judge from the recent purchases and common sense, and do not mention that listings were missing. ' +
   'Use their recent purchases to check if they already own something similar and how long ago they bought it. ' +
-  'Use the numbered store listings to judge the price. ' +
-  'Reply with JSON only: {"verdict":"buy"|"wait"|"skip","reason":"one or two plain sentences, not technical","deals":[numbers]}. ' +
-  '"deals" lists up to 2 listing numbers that are the same or a very similar product and cheaper than the user\'s price, even when the verdict is "buy". ' +
-  'Use [] if none qualify or if the verdict is "skip". ' +
-  'Use "wait" when the need is real but they should compare prices or give it time.';
+  'Verdicts: \"buy\" = fair or good price and no reason to hold back. ' +
+  '\"wait\" = they may want it, but a matching listing is cheaper, or they bought something similar recently so they should give it time. ' +
+  '\"skip\" = only when their purchases show they already own the same or a very similar item. Never skip because of the price, missing listings, or details that do not line up. ' +
+  'Reply with JSON only: {\"verdict\":\"buy\"|\"wait\"|\"skip\",\"reason\":\"one or two short, friendly sentences that speak to the user as \'you\' and use no technical words such as listings, data or mismatch\",\"deals\":[numbers]}. ' +
+  '\"deals\" lists up to 2 listing numbers that are the same or a very similar product and cheaper than the user\'s price, even when the verdict is \"buy\". ' +
+  'Use [] if none qualify or if the verdict is \"skip\". ' +
+  'Only recommend deals from trusted, established retailers. Never recommend a listing from a store you do not recognise or a listing whose price looks like a scam. ' +
+  'Product page details only help you confirm what the item is. Do not compare them with the listings, and do not suggest that the user got the wrong product.';
 
 chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   if (!message) return;
@@ -22,7 +29,24 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   if (message.action === 'analyze') {
     var fromPopup = (sender.url || '').indexOf(chrome.runtime.getURL('')) === 0;
     if (!fromPopup) { sendResponse({ ok: false, error: 'unauthorized' }); return; }
-    analyze(String(message.item || '').slice(0, 80), Number(message.price));
+    analyze(String(message.item || '').slice(0, 80), Number(message.price), String(message.userId || ''), String(message.details || '').slice(0, 600));
+    sendResponse({ ok: true });
+    return;
+  }
+
+  // --- Popup "Detect" button: the AI reads the page text for name and price ---
+  if (message.action === 'extractPage') {
+    if ((sender.url || '').indexOf(chrome.runtime.getURL('')) !== 0) { sendResponse({ ok: false, error: 'unauthorized' }); return; }
+    extractWithAI(String(message.text || ''), String(message.url || ''))
+      .then(function (r) { sendResponse(Object.assign({ ok: true }, r)); })
+      .catch(function (e) { sendResponse({ ok: false, error: e.message }); });
+    return true;
+  }
+
+  // --- Product-page prompt: user tapped "Yes, check it" (from our injected content script) ---
+  if (message.action === 'promptAccept') {
+    if (sender.id !== chrome.runtime.id || !sender.tab) { sendResponse({ ok: false, error: 'unauthorized' }); return; }
+    handlePromptPage(String(message.text || ''), String(message.url || ''), sender.tab.windowId);
     sendResponse({ ok: true });
     return;
   }
@@ -58,17 +82,123 @@ function openPopupWindow(sendResponse) {
   }
 }
 
-// ───────────────────────── Analysis ─────────────────────────
+// ───────────────────────── Product-page prompt ─────────────────────────
+
+// Open the toolbar popup if Chrome allows it, otherwise a small popup window.
+function openUI(windowId) {
+  if (chrome.action && typeof chrome.action.openPopup === 'function') {
+    var p = windowId != null ? chrome.action.openPopup({ windowId: windowId }) : chrome.action.openPopup();
+    return Promise.resolve(p).catch(function () { openPopupWindow(function () {}); });
+  }
+  openPopupWindow(function () {});
+  return Promise.resolve();
+}
+
+// First install: open Buryit straight away so the key setup is the first thing you see.
+chrome.runtime.onInstalled.addListener(function (details) {
+  if (details.reason === 'install') openUI();
+});
+
+// ───────────────────────── Reading a page with the AI ─────────────────────────
+
+var EXTRACT_SYSTEM = 'You read the text of a shopping web page and find the product being sold. ' +
+  'Reply with JSON only: {"name":"short product name, without the store or site name","price":number or null,"currency":"three-letter code or null"}. ' +
+  'The price is what the customer pays now for the main product: not shipping, not a crossed-out old price, not a related or recommended item. ' +
+  'Use null when there is no clear product or price.';
+
+function hostOf(url) {
+  try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return ''; }
+}
+
+async function extractWithAI(text, url) {
+  var S = await B.getSettings();
+  if (!B.hasKey(S)) throw new Error('Add your AI key in Settings first.');
+  if (!text.trim()) throw new Error('This page has no readable text.');
+  var ans = await askAI(S, 'Page address: ' + url + '\n\nPage text:\n' + text.slice(0, 12000), EXTRACT_SYSTEM);
+  var price = Number(ans.price);
+  return {
+    name: String(ans.name || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+    price: isFinite(price) && price > 0 ? price : null,
+    currency: ans.currency ? String(ans.currency).toUpperCase().slice(0, 3) : null
+  };
+}
+
+// Product-page prompt: show progress, let the AI read the page, then ask who it's for (or just check it).
+async function handlePromptPage(text, url, windowId) {
+  await setJob({ status: 'running', step: 'Reading the product page\u2026', item: '', price: 0, currency: '' });
+  openUI(windowId);
+  var S = await B.getSettings();
+  var got;
+  try {
+    got = await extractWithAI(text, url);
+  } catch (e) {
+    await chrome.storage.local.set({ job: { status: 'error', error: e.message, item: '', price: 0, currency: S.currency, at: Date.now() } });
+    return;
+  }
+  var host = hostOf(url);
+  var details = 'Page says: ' + [got.name, got.price ? (got.currency || '') + ' ' + got.price : ''].join(' ').trim() + ' | Site: ' + host;
+  var users = await B.getUsers();
+
+  if (!got.name || !got.price) {
+    // Not enough to check: hand what was found to the popup so the user can fill the gap.
+    await chrome.storage.local.set({ pending: { item: got.name, price: got.price || 0, at: Date.now(), needsUser: false, details: details } });
+    await chrome.storage.local.remove('job');
+    return;
+  }
+  if (users.length === 1 && B.hasKey(S)) {
+    await chrome.storage.local.remove('pending');
+    await chrome.storage.local.remove('job');
+    analyze(got.name, got.price, users[0].id, details);
+  } else {
+    // Several people: set the question first, then clear the reading progress so the question shows.
+    await chrome.storage.local.set({ pending: { item: got.name, price: got.price, at: Date.now(), needsUser: B.hasKey(S), details: details } });
+    await chrome.storage.local.remove('job');
+  }
+}
+
+// ───────────────────────── Analysis// ───────────────────────── Analysis ─────────────────────────
+
+// A short search query: drop site suffixes ("Headphones | Brand") and keep the first few words.
+function searchQuery(item) {
+  var core = String(item || '').split(/\s+[|\-\u2013\u2014]\s+|\s*\|\s*|:\s/)[0];
+  return core.replace(/\s+/g, ' ').trim().split(' ').slice(0, 6).join(' ');
+}
 
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-function setJob(j) { return chrome.storage.local.set({ job: Object.assign({ at: Date.now() }, j) }); }
+function setJob(j) {
+  var finished = j.status === 'done';
+  var value = Object.assign({ at: Date.now() }, j);
+  if (finished) value.doneAt = Date.now();
+  return chrome.storage.local.set({ job: value }).then(function () { if (finished) notifyFinished(); });
+}
 
-async function analyze(item, price) {
+// When a check finishes: if the popup is closed, open it so the green tick plays. If it's open, it plays inside.
+async function notifyFinished() {
+  var open = false;
+  try {
+    var ctx = await chrome.runtime.getContexts({ contextTypes: ['POPUP'] });
+    open = ctx.length > 0;
+  } catch (e) { open = false; }
+  if (!open) openUI();
+}
+
+async function analyze(item, price, userId, details) {
   var S = await B.getSettings();
-  var base = { item: item, price: price, currency: S.currency };
+  var users = await B.getUsers();
+  var user = B.userOf(users, userId);
+  var base = { item: item, price: price, currency: S.currency, userId: user.id };
 
   var cur = (await chrome.storage.local.get('job')).job;
   if (cur && cur.status === 'running' && Date.now() - cur.at < 90000) return;
+
+  // Keeps the background worker awake and the job fresh while a check is running (the browser can
+  // otherwise stop an idle worker mid-check, which left the popup waiting forever).
+  var beat = setInterval(function () {
+    chrome.storage.local.get('job').then(function (r) {
+      var now = r.job;
+      if (now && now.status === 'running') return chrome.storage.local.set({ job: Object.assign({}, now, { at: Date.now() }) });
+    }).catch(function () {});
+  }, 15000);
 
   try {
     if (!item || !(price > 0)) throw new Error('Enter an item and a price.');
@@ -85,20 +215,27 @@ async function analyze(item, price) {
     if (storeKeys.length) {
       var names = storeKeys.map(function (k) { return B.STORES[k].name; }).join(' and ');
       await setJob(Object.assign({ status: 'running', step: 'Checking prices at ' + names + '\u2026' }, base));
-      var query = item.split(/\s+/).slice(0, 8).join(' ');
+      var query = searchQuery(item);
       var results = await Promise.all(storeKeys.map(function (k) { return fetchStore(k, query); }));
       results.forEach(function (items, i) {
         var name = B.STORES[storeKeys[i]].name;
-        if (!items.length) { notes.push('Could not read prices from ' + name + '.'); return; }
-        items.slice(0, 5).forEach(function (it) {
-          cands.push({ store: name, title: it.title, price: it.price, url: it.url });
+        if (!items.length) return;   // no listings for this store: say nothing, just recommend nothing from it
+        var trusted = 0;
+        items.forEach(function (it) {
+          var store = B.trustedStore(it.url);
+          if (!store || trusted >= 5) return;     // only trusted stores are ever shown or recommended
+          trusted++;
+          cands.push({ store: store, title: it.title, price: it.price, url: it.url });
         });
+        if (!trusted) notes.push('No listings from trusted stores were found at ' + name + '.');
       });
     }
 
     await setJob(Object.assign({ status: 'running', step: 'Asking ' + B.PROVIDERS[S.provider].label + '\u2026' }, base));
 
-    var purchases = (await chrome.storage.local.get('purchases')).purchases || [];
+    var purchases = ((await chrome.storage.local.get('purchases')).purchases || []).filter(function (p) {
+      return B.userOf(users, p.userId).id === user.id;
+    });
     purchases.sort(function (a, b) { return new Date(b.date) - new Date(a.date); });
     var history = purchases.slice(0, 20).map(function (p) {
       return '- ' + p.name + (p.price ? ', ' + S.currency + ' ' + p.price : '') + ' (' + B.agoText(p.date) + ')';
@@ -108,8 +245,8 @@ async function analyze(item, price) {
     }).join('\n') || '(none found)';
 
     var msg = 'Today: ' + new Date().toISOString().slice(0, 10) +
-      '\nItem: ' + item + '\nPrice: ' + S.currency + ' ' + price +
-      '\nRecent purchases:\n' + history + '\nStore listings:\n' + listing;
+      '\nItem: ' + item + '\nPrice on the product page: ' + S.currency + ' ' + price +
+      '\nRecent purchases:\n' + history + '\nProduct page details: ' + (details || '(none given)') + '\nStore listings (loose search results, may be different products):\n' + listing;
 
     var ans = await askAI(S, msg);
     var verdict = String(ans.verdict || '').toLowerCase();
@@ -129,10 +266,12 @@ async function analyze(item, price) {
     }, base));
 
     var checks = (await chrome.storage.local.get('checks')).checks || [];
-    checks.unshift({ id: Date.now(), item: item, price: price, currency: S.currency, verdict: verdict, at: new Date().toISOString() });
+    checks.unshift({ id: Date.now(), item: item, price: price, currency: S.currency, verdict: verdict, at: new Date().toISOString(), userId: user.id });
     await chrome.storage.local.set({ checks: checks.slice(0, 50) });
   } catch (err) {
     await setJob(Object.assign({ status: 'error', error: (err && err.message) || 'Something went wrong. Please try again.' }, base));
+  } finally {
+    clearInterval(beat);
   }
 }
 
@@ -186,10 +325,11 @@ async function fetchStore(key, query) {
 
 // ───────────────────────── AI provider ─────────────────────────
 
-async function askAI(S, userMsg) {
+async function askAI(S, userMsg, system) {
   var P = B.PROVIDERS[S.provider];
   var key = (S.keys[S.provider] || '').trim();
-  var model = (S.models[S.provider] || '').trim() || P.model;
+  var model = (S.models[S.provider] || '').trim();
+  if (!model) throw new Error('Pick a model in Settings first.');
   var url = P.url;
   if (S.provider === 'custom') {
     url = S.customUrl.replace(/\/+$/, '');
@@ -205,10 +345,10 @@ async function askAI(S, userMsg) {
           'content-type': 'application/json', 'x-api-key': key,
           'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true'
         },
-        body: JSON.stringify({ model: model, max_tokens: 400, system: SYSTEM, messages: [{ role: 'user', content: userMsg }] })
+        body: JSON.stringify({ model: model, max_tokens: 400, system: system || SYSTEM, messages: [{ role: 'user', content: userMsg }] })
       });
     } else {
-      var body = { model: model, temperature: 0.2, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: userMsg }] };
+      var body = { model: model, temperature: 0.2, messages: [{ role: 'system', content: system || SYSTEM }, { role: 'user', content: userMsg }] };
       if (P.json) body.response_format = { type: 'json_object' };
       res = await fetch(url, {
         method: 'POST',

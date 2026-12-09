@@ -1,9 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Buryit",
-  "version": "2.0.0",
+  "version": "1.3.1",
   "description": "Buy less on impulse. Pay less when you do. A second opinion before every online purchase: buy, wait, or skip.",
-
   "action": {
     "default_popup": "popup.html",
     "default_icon": {
@@ -13,36 +12,29 @@
       "128": "icon128.png"
     }
   },
-
   "icons": {
     "16": "icon16.png",
     "32": "icon32.png",
     "48": "icon48.png",
     "128": "icon128.png"
   },
-
-  "permissions": ["storage", "activeTab", "scripting"],
-
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
   "host_permissions": [
-    "https://www.amazon.ae/*",
-    "https://www.noon.com/*",
+    "https://www.google.com/*",
     "https://api.groq.com/*",
     "https://api.openai.com/*",
     "https://api.anthropic.com/*",
     "https://generativelanguage.googleapis.com/*",
-    "https://openrouter.ai/*"
+    "https://openrouter.ai/*",
+    "https://www.amazon.ae/*"
   ],
-
-  "optional_host_permissions": [
-    "https://*/*",
-    "http://localhost/*",
-    "http://127.0.0.1/*"
-  ],
-
   "background": {
     "service_worker": "background.js"
   },
-
   "content_scripts": [
     {
       "matches": [
@@ -50,8 +42,26 @@
         "http://localhost/*",
         "http://127.0.0.1/*"
       ],
-      "js": ["content-bridge.js"],
+      "js": [
+        "content-bridge.js"
+      ],
       "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://*/*"
+      ],
+      "exclude_matches": [
+        "https://buryit.pages.dev/*",
+        "https://www.google.com/*",
+        "https://www.amazon.ae/s*"
+      ],
+      "js": [
+        "detect.js",
+        "prompt.js"
+      ],
+      "run_at": "document_idle",
       "all_frames": false
     }
   ]
