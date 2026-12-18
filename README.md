@@ -9,7 +9,10 @@ Load unpacked in `chrome://extensions` (Developer mode), choose this folder.
 5. Purchases: log what you've bought so Buryit can spot repeats.
 6. Remove everything: Settings > Remove all Buryit data. This clears your key, people, purchases, checks and settings, and takes back site access.
 
-Font: Bricolage Grotesque is bundled in `fonts/` (see fonts/README.txt).
+Files: `popup.*` UI, `background.js` (service worker: handles the on-page prompt and opening the popup), `shared.js` (providers, model lists, storage helpers, store scrapers), `detect.js` (page name/price reader, used both as a content script and from the popup), `content-bridge.js` (talks to the companion website), `prompt.js` (on-page "want a second opinion?" banner, only active once you opt in).
 
-Files: `popup.*` UI, `background.js` (store price tabs + AI call), `shared.js` (providers, model lists, people, store scrapers), `detect.js` (page name/price reader), `content-bridge.js` (talks to the website), `prompt.js` (product-page prompt, registered only when the user opts in).
-Store selectors live in `shared.js` (`scrapeAmazon`, `scrapeNoon`). Edit them there if a store changes its layout.
+Branding: icons and the accent color (`#519B6A`) regenerated from the provided logo.
+
+## Note on this rebuild
+
+The icons, `manifest.json` and `popup.html` here are pulled from the original repo (`Dulajisgoat/buryit.extension`, `main`). `popup.css`, `popup.js`, `background.js`, `shared.js`, `detect.js`, `content-bridge.js` and `prompt.js` are a from-scratch reconstruction matching that same HTML and the behavior described above — GitHub stopped letting this tool fetch those specific files mid-session, so they aren't byte-for-byte the original source. In particular, the real store-price search (Google Shopping / Amazon.ae / Noon scraping) is simplified here to a stub — `shared.askVerdict` calls your AI provider with the item, price and purchase history, but doesn't yet open background tabs to fetch live store prices.
